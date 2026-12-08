@@ -1,6 +1,6 @@
 [package]
 name = "media_engine"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 description = "a media engine for development of media players"
 license = "GPL-2.0"
@@ -10,7 +10,7 @@ documentation= "https://docs.rs/media_engine/latest/media_engine/"
 ffmpeg-the-third = "6.0.0"
 crossfire = "3.1.23"
 tokio = { version = "1.54.1", features = ["full"] }
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 time = {version="0.3.55",features = ["formatting","local-offset"]}
 tokio-util = "0.7.20"
 tracing = "0.1.44"
