@@ -166,7 +166,7 @@ impl TinyDecoder {
         }
         self.reset_states().await;
         let format_input = ManualProtectedInput(ffmpeg_the_third::format::input(path)?);
-        info!("input construct finished");
+        info!("input constructing finished");
 
         let found_streams = self.find_streams(&format_input).await;
         self.load_metadata(&format_input, &found_streams).await;
@@ -192,7 +192,7 @@ impl TinyDecoder {
                     width: video_decoder.width(),
                     height: video_decoder.height(),
                 };
-                info!("video decode format{:?}", video_decoder.format());
+                info!("video decoding format{:?}", video_decoder.format());
                 self.video_frame_rect = [video_decoder.width(), video_decoder.height()];
 
                 Some((transcoder_args, ManualProtectedVideoDecoder(video_decoder)))
@@ -244,20 +244,20 @@ impl TinyDecoder {
         for item in input.0.streams() {
             let stream_type = item.parameters().medium();
             if item.disposition() == Disposition::ATTACHED_PIC {
-                info!("pic stream was found");
+                info!("pic stream is found");
                 streams.cover_stream = Some(ManualProtectedStream(item));
             } else if stream_type == ffmpeg_the_third::util::media::Type::Video {
-                info!("video stream was found");
+                info!("video stream is found");
                 self.stream_existence_flags.video = true;
                 streams.video_stream = Some(ManualProtectedStream(item));
             } else if stream_type == ffmpeg_the_third::util::media::Type::Audio {
                 if streams.audio_stream.is_none() {
-                    info!("audio stream was found");
+                    info!("audio stream is found");
                     self.stream_existence_flags.audio = true;
                     streams.audio_stream = Some(ManualProtectedStream(item));
                 }
             } else if stream_type == ffmpeg_the_third::util::media::Type::Attachment {
-                info!("attachment stream was found");
+                info!("attachment stream is found");
                 streams.cover_stream = Some(ManualProtectedStream(item));
             }
         }
@@ -323,7 +323,7 @@ impl TinyDecoder {
         }
         if end_ts == AV_NOPTS_VALUE {
             if format_duration != AV_NOPTS_VALUE {
-                info!("could not find duration in A/V streams, fallback to input duration");
+                info!("can not find duration in A/V streams, fallback to input duration");
                 let mut temp_ts = i64::MAX;
                 if found_streams.audio_stream.is_some() {
                     temp_ts = temp_ts.min(
@@ -385,7 +385,7 @@ impl TinyDecoder {
                 .build();
 
             self.audio_decode_task_handle = Some(self.runtime_handle.spawn(async move {
-                let span = span!(Level::INFO, "decode");
+                let span = span!(Level::INFO, "audio decoding");
                 let _entered = span.enter();
                 decode_context
                     .into_future(audio_packet_cache_queue.1, audio_frame_sender)
@@ -401,7 +401,7 @@ impl TinyDecoder {
                 .build();
 
             self.video_decode_task_handle = Some(self.runtime_handle.spawn(async move {
-                let span = span!(Level::INFO, "decode");
+                let span = span!(Level::INFO, "video decoding");
                 let _entered = span.enter();
                 decode_context
                     .into_future(video_packet_cache_queue.1, video_frame_sender)
@@ -428,33 +428,24 @@ impl TinyDecoder {
                 .store(false, std::sync::atomic::Ordering::Relaxed);
             self.demux_thread_notify.notify_one();
         }
-        info!("seek finished!");
+        info!("seek operation finished!");
     }
     /// stop demux and decode
     async fn cancel_process_tasks(&mut self) -> PlayerResult<()> {
         self.cancellation_token.cancel();
 
         if let Some(handle) = &mut self.demux_task_handle {
-            // if handle.await.is_ok() {
-            //     info!("demux thread join success");
-            // }
             self.demux_thread_notify.notify_one();
             handle.await??;
             info!("demux thread joined");
         }
         if let Some(handle) = &mut self.audio_decode_task_handle {
-            // if handle.await.is_ok() {
-            //     info!("decode thread join success");
-            // }
             handle.await??;
-            info!("audio decode thread joined");
+            info!("audio decoding thread joined");
         }
         if let Some(handle) = &mut self.video_decode_task_handle {
-            // if handle.await.is_ok() {
-            //     info!("decode thread join success");
-            // }
             handle.await??;
-            info!("video decode thread joined");
+            info!("video decoding thread joined");
         }
 
         Ok(())
@@ -487,14 +478,6 @@ impl TinyDecoder {
             info!("end_time_err");
         }
     }
-}
-trait HardwareAcceleration {
-    async fn enable_decoder_hwacc_with_fallback(
-        &mut self,
-        codec_ctx: codec::Context,
-    ) -> PlayerResult<ffmpeg_the_third::decoder::Video>;
-}
-impl HardwareAcceleration for TinyDecoder {
     /// enable hardware accelerate for video decode
     /// fallback to softerware decoder if the local computer doesn't support
     async fn enable_decoder_hwacc_with_fallback(
@@ -525,7 +508,7 @@ impl HardwareAcceleration for TinyDecoder {
                 };
 
                 if hw_config.is_null() {
-                    warn!("currently doesn't support hardware accelerate");
+                    warn!("this computer doesn't support hardware acceleration");
                     Ok(decoder)
                 } else {
                     let mut hw_device_ctx = null_mut();
@@ -536,7 +519,7 @@ impl HardwareAcceleration for TinyDecoder {
                         null_mut(),
                         0,
                     ) {
-                        warn!("hw device create err");
+                        warn!("av_hwdevice_ctx_create err");
                         return Ok(decoder);
                     }
                     (*decoder.as_mut_ptr()).hw_device_ctx = hw_device_ctx;
@@ -547,11 +530,12 @@ impl HardwareAcceleration for TinyDecoder {
                     Ok(decoder)
                 }
             } else {
-                Err(anyhow::Error::msg("err when config hardware acc"))
+                Err(anyhow::Error::msg("err when configuing hardware acc"))
             }
         }
     }
 }
+
 unsafe extern "C" fn get_format_callback(
     _ctx: *mut AVCodecContext,
     fmt: *const AVPixelFormat,
@@ -610,14 +594,53 @@ impl DemuxContext {
         info!("entering demux");
         while !self.cancellation_token.is_cancelled() {
             if self.detect_seek().await {
-                audio_packet_sender
-                    .send(PacketSignal::Flush)
-                    .with_cancellation_token(&self.cancellation_token)
-                    .await;
-                video_packet_sender
-                    .send(PacketSignal::Flush)
-                    .with_cancellation_token(&self.cancellation_token)
-                    .await;
+                let mut video_flush_sent_flag = false;
+                if self.audio_stream_index != usize::MAX {
+                    audio_packet_sender
+                        .send(PacketSignal::Flush)
+                        .with_cancellation_token(&self.cancellation_token)
+                        .await;
+
+                    // Jumping to the next audio frame
+                    let mut packets_iter = self.format_input.0.packets();
+                    loop {
+                        let (stream_idx, packet) =
+                            if let Some(Ok((stream, packet))) = packets_iter.next() {
+                                (stream.index(), packet)
+                            } else {
+                                break;
+                            };
+                        if stream_idx == self.audio_stream_index {
+                            audio_packet_sender
+                                .send(PacketSignal::Consume(packet))
+                                .with_cancellation_token(&self.cancellation_token)
+                                .await;
+                            break;
+                        } else if stream_idx == self.video_stream_index {
+                            if !video_flush_sent_flag {
+                                video_packet_sender
+                                    .send(PacketSignal::Flush)
+                                    .with_cancellation_token(&self.cancellation_token)
+                                    .await;
+                                video_flush_sent_flag = true;
+                            }
+                            if video_packet_sender
+                                .send(PacketSignal::Ignore(packet))
+                                .with_cancellation_token(&self.cancellation_token)
+                                .await
+                                .is_none()
+                            {
+                                warn!("sending video packet err");
+                            }
+                        }
+                    }
+                }
+                if !video_flush_sent_flag && self.video_stream_index != usize::MAX {
+                    video_packet_sender
+                        .send(PacketSignal::Flush)
+                        .with_cancellation_token(&self.cancellation_token)
+                        .await;
+                }
             }
             let res = {
                 match self.format_input.0.packets().next() {
@@ -627,23 +650,20 @@ impl DemuxContext {
                 }
             };
             {
-                let audio_stream_idx = self.audio_stream_index;
-                let video_stream_idx = self.video_stream_index;
-
                 match res {
                     Ok((stream_idx, packet)) => {
-                        if stream_idx == audio_stream_idx {
+                        if stream_idx == self.audio_stream_index {
                             if audio_packet_sender
-                                .send(PacketSignal::Packet(packet))
+                                .send(PacketSignal::Consume(packet))
                                 .with_cancellation_token(&self.cancellation_token)
                                 .await
                                 .is_none()
                             {
                                 break;
                             }
-                        } else if stream_idx == video_stream_idx
+                        } else if stream_idx == self.video_stream_index
                             && video_packet_sender
-                                .send(PacketSignal::Packet(packet))
+                                .send(PacketSignal::Consume(packet))
                                 .with_cancellation_token(&self.cancellation_token)
                                 .await
                                 .is_none()
@@ -673,7 +693,7 @@ impl DemuxContext {
             // the inner operations do not alloc extra memory
             // but perform seek operation
             unsafe {
-                info!("seek timestamp:{}", seek_ts);
+                info!("seeking timestamp:{}", seek_ts);
 
                 let res = ffmpeg_the_third::ffi::avformat_seek_file(
                     self.format_input.0.as_mut_ptr(),
@@ -684,7 +704,7 @@ impl DemuxContext {
                     AVSEEK_FLAG_BACKWARD,
                 );
                 if res != 0 {
-                    info!("seek err num:{res}");
+                    info!("avformat_seek_file err. Err num:{res}");
                 }
             }
             seek_signal.seek_index = -1;
@@ -842,7 +862,7 @@ impl VideoDecodeContext {
                     PacketSignal::Flush => {
                         self.video_decoder.0.flush();
                     }
-                    PacketSignal::Packet(packet) => {
+                    PacketSignal::Consume(packet) => {
                         // info!("video frame vec len{}", frames.len());
                         if self.video_decoder.0.send_packet(&packet).is_ok() {
                             let mut video_frame_tmp = ffmpeg_the_third::frame::Video::empty();
@@ -864,14 +884,27 @@ impl VideoDecodeContext {
                                     .await
                                     .is_none()
                                 {
-                                    return Ok(());
+                                    break;
                                 }
+                            }
+                        }
+                    }
+                    PacketSignal::Ignore(packet) => {
+                        if self.video_decoder.0.send_packet(&packet).is_ok() {
+                            let mut video_frame_tmp = ffmpeg_the_third::frame::Video::empty();
+                            while self
+                                .video_decoder
+                                .0
+                                .receive_frame(&mut video_frame_tmp)
+                                .is_ok()
+                            {
+                                // nothing is done when the packet is in Ignore Signal
                             }
                         }
                     }
                 }
             } else {
-                return Ok(());
+                break;
             }
         }
         Ok(())
@@ -893,7 +926,7 @@ impl VideoDecodeContext {
                     video_frame_tmp.as_ptr(),
                     0,
                 ) {
-                    warn!("hardware frame transfer to software frame err");
+                    warn!("hardware frame transferring to software frame err");
                 }
                 av_frame_copy_props(transfered_frame.as_mut_ptr(), video_frame_tmp.as_ptr());
                 return Ok(transfered_frame);
@@ -925,7 +958,7 @@ impl AudioDecodeContext {
                     PacketSignal::Flush => {
                         self.audio_decoder.0.flush();
                     }
-                    PacketSignal::Packet(packet) => {
+                    PacketSignal::Consume(packet) => {
                         if self.audio_decoder.0.send_packet(&packet).is_ok() {
                             let mut audio_frame_tmp = ffmpeg_the_third::frame::Audio::empty();
                             while self
@@ -950,7 +983,7 @@ impl AudioDecodeContext {
                                         audio_frame_tmp.as_ptr(),
                                     ) != 0
                                     {
-                                        warn!("convert audio frame err, but still in decoding!!!");
+                                        warn!("swr_convert_frame err!");
                                         break;
                                     }
                                 }
@@ -965,6 +998,7 @@ impl AudioDecodeContext {
                             }
                         }
                     }
+                    PacketSignal::Ignore(_) => {}
                 }
             } else {
                 break;
@@ -1047,11 +1081,11 @@ impl AudioDecodeContext {
                 null_mut(),
             );
             if r < 0 {
-                return Err(anyhow::Error::msg("swr ctx create err"));
+                return Err(anyhow::Error::msg("swr_alloc_set_opts2 err"));
             }
             let r = swr_init(swr_ctx);
             if r < 0 {
-                return Err(anyhow::Error::msg("swr init err"));
+                return Err(anyhow::Error::msg("swr_init err"));
             }
             Ok(ManualProtectedResampler(swr_ctx))
         }
@@ -1072,7 +1106,8 @@ struct FoundStreams<'a> {
     cover_stream: Option<ManualProtectedStream<'a>>,
 }
 enum PacketSignal {
-    Packet(Packet),
+    Consume(Packet),
+    Ignore(Packet),
     Flush,
 }
 struct SeekSignal {

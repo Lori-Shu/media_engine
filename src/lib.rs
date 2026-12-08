@@ -119,6 +119,7 @@ pub struct FrameReceivers {
     pub video_frame_recv: AsyncRx<Array<Video>>,
 }
 #[allow(unused)]
+#[cfg(test)]
 mod test {
     use std::path::Path;
 
